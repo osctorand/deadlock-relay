@@ -9,9 +9,11 @@
 // Requests (fragment is `#` + URI-encoded JSON):
 //   { id, ping: true }                   -> DS1|id|ok|<ms to reach deadlock-api>
 //   { id, players: [{ id, team, hero }] } -> DS1|id|busy|<progress>, then DS1|id|done|<parts>
+//     optional `start` (unix s) and `match` (match ID) judge a finished match as it was then (for testing)
 //   { id, part: n }                      -> DS1|id|n|<chunk n of the answer JSON>
 // Errors: DS1|id|e|<message>. Titles hold about 4096 characters, so the answer is cut into parts that the mod
 // fetches one at a time; a title change it misses is only re-requested, never lost.
+// Every request needs a new id: loading the exact same URL again reloads the page and loses the answer.
 const PART = 3000;
 let answer = null; // { id, parts: [] }
 
@@ -42,7 +44,8 @@ async function handle(req) {
   }
   if (Array.isArray(req.players)) {
     const players = req.players.map((p) => ({ id: Number(p.id), team: Number(p.team), heroId: Number(p.hero) }));
-    const r = await analyzePlayers(players, { onProgress: (msg) => say(id, "busy", msg) });
+    const when = req.start ? { startTime: Number(req.start), matchId: Number(req.match) || null } : {};
+    const r = await analyzePlayers(players, { ...when, onProgress: (msg) => say(id, "busy", msg) });
     const json = JSON.stringify(compact(r));
     const parts = [];
     for (let i = 0; i < json.length; i += PART) parts.push(json.slice(i, i + PART));
