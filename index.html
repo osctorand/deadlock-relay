@@ -1,0 +1,62 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>DS1|0|ready</title>
+<script src="stacks.js"></script>
+<script>
+// Helper page for the mod. The mod loads it in a hidden CitadelHTMLPanel and talks to it through the URL fragment;
+// the page answers in document.title, which the mod reads through the HTMLTitle event.
+//
+// Requests (fragment is `#` + URI-encoded JSON):
+//   { id, ping: true }                   -> DS1|id|ok|<ms to reach deadlock-api>
+//   { id, players: [{ id, team, hero }] } -> DS1|id|busy|<progress>, then DS1|id|done|<parts>
+//   { id, part: n }                      -> DS1|id|n|<chunk n of the answer JSON>
+// Errors: DS1|id|e|<message>. Titles hold about 4096 characters, so the answer is cut into parts that the mod
+// fetches one at a time; a title change it misses is only re-requested, never lost.
+const PART = 3000;
+let answer = null; // { id, parts: [] }
+
+const say = (id, kind, text = "") => { document.title = `DS1|${id}|${kind}|${text}`; };
+
+// Only what the mod draws: verdict and evidence per same-team pair, stacks as account IDs.
+function compact(r) {
+  return {
+    teams: r.teams.map((t) => ({ team: t.team, stacks: t.stacks.map((s) => s.players.map((p) => p.id)) })),
+    pairs: r.pairs.filter((e) => e.verdict).map((e) => ({
+      a: e.a.id, b: e.b.id, v: e.verdict === "likely" ? 2 : 1, n: e.together, s: e.streak, f: e.friends ? 1 : 0,
+    })),
+    unknown: r.players.filter((p) => !p.historyKnown).map((p) => p.id),
+  };
+}
+
+async function handle(req) {
+  const id = Number(req.id) || 0;
+  if (req.ping) {
+    const t = performance.now();
+    const res = await fetch("https://api.deadlock-api.com/v1/assets/ranks", { signal: AbortSignal.timeout(10000) });
+    say(id, res.ok ? "ok" : "e", res.ok ? Math.round(performance.now() - t) : `HTTP ${res.status}`);
+    return;
+  }
+  if (req.part !== undefined) {
+    if (!answer || answer.id !== id) return say(id, "e", "no answer with that id");
+    return say(id, req.part, answer.parts[req.part] ?? "");
+  }
+  if (Array.isArray(req.players)) {
+    const players = req.players.map((p) => ({ id: Number(p.id), team: Number(p.team), heroId: Number(p.hero) }));
+    const r = await analyzePlayers(players, { onProgress: (msg) => say(id, "busy", msg) });
+    const json = JSON.stringify(compact(r));
+    const parts = [];
+    for (let i = 0; i < json.length; i += PART) parts.push(json.slice(i, i + PART));
+    answer = { id, parts };
+    return say(id, "done", parts.length);
+  }
+  say(id, "e", "unknown request");
+}
+
+function onHash() {
+  let req;
+  try { req = JSON.parse(decodeURIComponent(location.hash.slice(1))); } catch { return; }
+  handle(req).catch((err) => say(Number(req.id) || 0, "e", String(err.message || err).slice(0, 300)));
+}
+addEventListener("hashchange", onHash);
+if (location.hash.length > 1) onHash();
+</script>
