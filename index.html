@@ -19,12 +19,13 @@ let answer = null; // { id, parts: [] }
 
 const say = (id, kind, text = "") => { document.title = `DS1|${id}|${kind}|${text}`; };
 
-// Only what the mod draws: verdict and evidence per same-team pair, stacks as account IDs.
+// Only what the mod draws: stacks as account IDs; every same-team pair that has played together or is judged a
+// possible party, with its verdict (2 likely, 1 possible, 0 none) and games together.
 function compact(r) {
   return {
     teams: r.teams.map((t) => ({ team: t.team, stacks: t.stacks.map((s) => s.players.map((p) => p.id)) })),
-    pairs: r.pairs.filter((e) => e.verdict).map((e) => ({
-      a: e.a.id, b: e.b.id, v: e.verdict === "likely" ? 2 : 1, n: e.together, s: e.streak, f: e.friends ? 1 : 0,
+    pairs: r.pairs.map((e) => ({
+      a: e.a.id, b: e.b.id, v: e.verdict === "likely" ? 2 : e.verdict ? 1 : 0, n: e.together, s: e.streak, f: e.friends ? 1 : 0,
     })),
     unknown: r.players.filter((p) => !p.historyKnown).map((p) => p.id),
   };
